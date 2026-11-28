@@ -1,0 +1,30 @@
+{
+  "name": "skillpass",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "npm run test --workspace api",
+    "build": "npm run build --workspace api && npm run build --workspace verification",
+    "lint": "npm run lint --workspace verification",
+    "dev:api": "npm run dev --workspace api",
+    "dev:web": "npm run dev --workspace verification",
+    "worker": "npm run worker --workspace api",
+    "db:deploy": "npm exec --workspace api -- prisma migrate deploy",
+    "db:seed": "npm exec --workspace api -- tsx prisma/seed.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "private": "true",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
+}

@@ -1,0 +1,4 @@
+﻿candidateCode,fullName,email,phone,marks,attendancePercent
+SP004,Anita Rao,anita@example.com,9876543213,85,90
+SP005,Invalid Person,not-an-email,9876543214,78,88
+SP006,Kiran Kumar,kiran@example.com,9876543215,92,95

@@ -1,0 +1,310 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CANDIDATE
+  CENTRE_ADMIN
+  DISTRICT_OFFICER
+  QUALITY_OFFICER
+  STATE_ADMIN
+}
+
+enum BatchStatus {
+  SUBMITTED
+  VALIDATED
+  DISTRICT_REVIEW
+  QUALITY_REVIEW
+  STATE_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum ApprovalStage {
+  DISTRICT
+  QUALITY
+  STATE
+}
+
+enum Decision {
+  APPROVED
+  REJECTED
+}
+
+enum CertificateStatus {
+  VALID
+  CANCELLED
+  REPLACED
+}
+
+enum CorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PUBLISHED
+  FAILED
+}
+
+enum NotificationChannel {
+  WHATSAPP
+  SMS
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model User {
+  id          String   @id @default(uuid())
+  name        String
+  email       String   @unique
+  passwordHash String
+  role        Role
+  districtId  String?
+  centreId    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  district    District?       @relation(fields: [districtId], references: [id])
+  centre      TrainingCentre? @relation(fields: [centreId], references: [id])
+  submittedBatches Batch[]    @relation("BatchSubmitter")
+  approvals   Approval[]
+  reviewedCorrections CorrectionRequest[] @relation("CorrectionReviewer")
+  auditLogs   AuditLog[]
+
+  @@index([districtId, role])
+}
+
+model District {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+
+  users     User[]
+}
+
+model TrainingCentre {
+  id        String   @id @default(uuid())
+  name      String
+  code      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  users     User[]
+  batches   Batch[]
+}
+
+model Course {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  ruleVersions CourseRuleVersion[]
+  batches      Batch[]
+}
+
+model CourseRuleVersion {
+  id          String   @id @default(uuid())
+  courseId    String
+  version     Int
+  passMark    Float
+  minAttendance Float
+  rules       Json
+  effectiveFrom DateTime
+  createdAt   DateTime @default(now())
+
+  course      Course     @relation(fields: [courseId], references: [id])
+  batches     Batch[]
+  approvals   Approval[]
+
+  @@unique([courseId, version])
+  @@index([courseId, effectiveFrom])
+}
+
+model Batch {
+  id             String      @id @default(uuid())
+  centreId       String
+  courseId       String
+  ruleVersionId  String
+  submittedById  String
+  status         BatchStatus @default(SUBMITTED)
+  districtRequiredApprovals Int @default(2)
+  submittedAt    DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  centre         TrainingCentre    @relation(fields: [centreId], references: [id])
+  course         Course            @relation(fields: [courseId], references: [id])
+  ruleVersion    CourseRuleVersion @relation(fields: [ruleVersionId], references: [id])
+  submittedBy    User              @relation("BatchSubmitter", fields: [submittedById], references: [id])
+  candidates     Candidate[]
+  approvals      Approval[]
+
+  @@index([status, submittedAt])
+  @@index([centreId, status])
+}
+
+model Candidate {
+  id                String   @id @default(uuid())
+  batchId           String
+  rowNumber         Int
+  candidateCode     String?
+  fullName          String
+  email             String?
+  phone             String?
+  marks             Float
+  attendancePercent Float
+  isEligible        Boolean  @default(false)
+  overrideReason    String?
+  overrideById      String?
+  createdAt         DateTime @default(now())
+
+  batch             Batch              @relation(fields: [batchId], references: [id])
+  certificates      Certificate[]
+  correctionRequests CorrectionRequest[]
+
+  @@unique([batchId, rowNumber])
+  @@index([batchId, isEligible])
+}
+
+model Approval {
+  id            String        @id @default(uuid())
+  batchId       String
+  officerId     String
+  ruleVersionId String
+  stage         ApprovalStage
+  decision      Decision
+  remarks       String?
+  decidedAt     DateTime      @default(now())
+
+  batch         Batch             @relation(fields: [batchId], references: [id])
+  officer       User              @relation(fields: [officerId], references: [id])
+  ruleVersion   CourseRuleVersion @relation(fields: [ruleVersionId], references: [id])
+
+  @@unique([batchId, stage, officerId])
+  @@index([batchId, stage, decision])
+}
+
+model Certificate {
+  id             String            @id @default(uuid())
+  certificateNumber String         @unique
+  candidateId    String
+  courseId       String
+  status         CertificateStatus @default(VALID)
+  issuedAt       DateTime          @default(now())
+  pdfStorageKey  String?
+  idempotencyKey String            @unique
+  replacedById   String?           @unique
+  cancelledAt    DateTime?
+  cancellationReason String?
+
+  candidate      Candidate @relation(fields: [candidateId], references: [id])
+  replacement    Certificate?  @relation("CertificateReplacement", fields: [replacedById], references: [id])
+  replaces       Certificate[] @relation("CertificateReplacement")
+  correctionRequests CorrectionRequest[]
+
+  @@index([candidateId, courseId, status])
+  @@index([status, issuedAt])
+}
+
+model CorrectionRequest {
+  id              String          @id @default(uuid())
+  candidateId     String
+  certificateId   String
+  proposedDetails Json
+  reason          String
+  status          CorrectionStatus @default(PENDING)
+  reviewedById    String?
+  reviewerRemarks String?
+  createdAt       DateTime        @default(now())
+  reviewedAt      DateTime?
+
+  candidate       Candidate    @relation(fields: [candidateId], references: [id])
+  certificate     Certificate  @relation(fields: [certificateId], references: [id])
+  reviewedBy      User?        @relation("CorrectionReviewer", fields: [reviewedById], references: [id])
+
+  @@index([status, createdAt])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorId     String?
+  action      String
+  entityType  String
+  entityId    String
+  details     Json?
+  occurredAt  DateTime @default(now())
+
+  actor       User?    @relation(fields: [actorId], references: [id])
+
+  @@index([entityType, entityId, occurredAt])
+  @@index([actorId, occurredAt])
+}
+
+model OutboxEvent {
+  id          String       @id @default(uuid())
+  eventType   String
+  aggregateId String
+  payload     Json
+  status      OutboxStatus @default(PENDING)
+  attempts    Int          @default(0)
+  availableAt DateTime     @default(now())
+  createdAt   DateTime     @default(now())
+  publishedAt DateTime?
+  lockedAt    DateTime?
+
+  @@index([status, availableAt])
+  @@index([aggregateId, createdAt])
+}
+
+model Notification {
+  id          String             @id @default(uuid())
+  candidateId String
+  channel     NotificationChannel
+  destination String
+  messageType String
+  status      DeliveryStatus     @default(PENDING)
+  dedupeKey   String             @unique
+  attempts    Int                @default(0)
+  lastError   String?
+  sentAt      DateTime?
+  createdAt   DateTime           @default(now())
+
+  @@index([status, createdAt])
+}
+
+model PartnerApiKey {
+  id          String   @id @default(uuid())
+  partnerName String
+  keyHash     String   @unique
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  lastUsedAt  DateTime?
+}
+
+model WebhookSubscription {
+  id          String   @id @default(uuid())
+  partnerName String
+  endpointUrl String
+  secret      String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@index([isActive])
+}
